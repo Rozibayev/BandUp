@@ -1,0 +1,171 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function validTimestamp(value) {
+      return value is timestamp;
+    }
+
+    function validCore(data) {
+      return data.keys().hasAll(['schemaVersion', 'examDate', 'targets', 'preferences', 'selectedCueCard', 'activeSupportTab', 'practiceCount', 'updatedAt'])
+        && data.keys().hasOnly(['schemaVersion', 'examDate', 'targets', 'preferences', 'selectedCueCard', 'activeSupportTab', 'practiceCount', 'updatedAt'])
+        && data.schemaVersion == 2
+        && (data.examDate == null || data.examDate is string)
+        && data.targets is map
+        && data.targets.keys().hasAll(['Listening', 'Reading', 'Writing', 'Speaking'])
+        && data.targets.keys().hasOnly(['Listening', 'Reading', 'Writing', 'Speaking'])
+        && data.targets.Listening is number && data.targets.Reading is number
+        && data.targets.Writing is number && data.targets.Speaking is number
+        && data.preferences is map
+        && data.preferences.keys().hasOnly(['theme'])
+        && data.preferences.theme in ['light', 'dark']
+        && data.selectedCueCard is int && data.selectedCueCard >= 1 && data.selectedCueCard <= 65
+        && data.activeSupportTab in ['vocab', 'ideas', 'sample']
+        && data.practiceCount is int && data.practiceCount >= 0
+        && validTimestamp(data.updatedAt);
+    }
+
+    function validSupportState(data) {
+      return data is map
+        && data.keys().hasAll(['expanded', 'ideasOpen', 'sampleVocabOpen'])
+        && data.keys().hasOnly(['expanded', 'ideasOpen', 'sampleVocabOpen'])
+        && data.expanded is bool && data.ideasOpen is list && data.sampleVocabOpen is bool
+        && data.ideasOpen.size() <= 10;
+    }
+
+    function validLastTiming(data) {
+      return data == null || (data is map
+        && data.keys().hasAll(['seconds', 'date'])
+        && data.keys().hasOnly(['seconds', 'date'])
+        && data.seconds is int && data.seconds >= 0 && data.seconds <= 3600
+        && data.date is string);
+    }
+
+    function validCueCard(data) {
+      return data.keys().hasAll(['status', 'notes', 'favourite', 'bookmarked', 'supportState', 'lastTiming', 'updatedAt'])
+        && data.keys().hasOnly(['status', 'notes', 'favourite', 'bookmarked', 'supportState', 'lastTiming', 'updatedAt'])
+        && data.status in ['Not practiced', 'Practiced once', 'Confident']
+        && data.notes is string && data.notes.size() <= 100000
+        && data.favourite is bool && data.bookmarked is bool
+        && validSupportState(data.supportState)
+        && validLastTiming(data.lastTiming)
+        && validTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && request.resource.data.keys().hasAll(['schemaVersion', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['schemaVersion', 'createdAt', 'updatedAt'])
+        && request.resource.data.schemaVersion == 2
+        && validTimestamp(request.resource.data.updatedAt)
+        && (!request.resource.data.keys().hasAny(['createdAt']) || validTimestamp(request.resource.data.createdAt));
+      allow update: if isOwner(userId)
+        && request.resource.data.keys().hasOnly(['schemaVersion', 'createdAt', 'updatedAt'])
+        && request.resource.data.schemaVersion == 2
+        && validTimestamp(request.resource.data.updatedAt)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['schemaVersion', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /users/{userId}/state/core {
+      allow get: if isOwner(userId);
+      allow list, delete: if false;
+      allow create, update: if isOwner(userId) && validCore(request.resource.data);
+    }
+
+    match /users/{userId}/cueCards/{cardId} {
+      allow get, list: if isOwner(userId);
+      allow create, update: if isOwner(userId) && cardId.matches('^[0-9]{1,3}$') && validCueCard(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/dailyProgress/{dateKey} {
+      allow get, list: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.keys().hasAll(['agendaTasks', 'plannerTasks', 'practiceCount', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['agendaTasks', 'plannerTasks', 'practiceCount', 'updatedAt'])
+        && request.resource.data.agendaTasks is map && request.resource.data.agendaTasks.size() <= 20
+        && request.resource.data.plannerTasks is map && request.resource.data.plannerTasks.size() <= 20
+        && request.resource.data.practiceCount is int && request.resource.data.practiceCount >= 0
+        && validTimestamp(request.resource.data.updatedAt);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/practiceHistory/{attemptId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && attemptId.size() <= 160
+        && request.resource.data.keys().hasAll(['cardId', 'durationSeconds', 'completedAt', 'source', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['cardId', 'durationSeconds', 'completedAt', 'source', 'createdAt', 'updatedAt'])
+        && request.resource.data.cardId is string
+        && request.resource.data.durationSeconds is int && request.resource.data.durationSeconds >= 0 && request.resource.data.durationSeconds <= 3600
+        && request.resource.data.completedAt is string
+        && request.resource.data.source is string
+        && request.resource.data.createdAt is string
+        && validTimestamp(request.resource.data.updatedAt);
+      allow update: if isOwner(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt'])
+        && validTimestamp(request.resource.data.updatedAt);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/writingHistory/{entryId} {
+      allow get, list: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && entryId.size() <= 160
+        && request.resource.data.keys().hasAll(['taskType', 'prompt', 'response', 'evaluation', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['taskType', 'prompt', 'response', 'evaluation', 'createdAt', 'updatedAt'])
+        && request.resource.data.taskType is string
+        && request.resource.data.prompt is string && request.resource.data.prompt.size() <= 50000
+        && request.resource.data.response is string && request.resource.data.response.size() <= 200000
+        && request.resource.data.evaluation is map
+        && request.resource.data.createdAt is string
+        && validTimestamp(request.resource.data.updatedAt);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/bookmarks/{bookmarkId} {
+      allow get, list: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && bookmarkId.size() <= 160
+        && request.resource.data.keys().hasAll(['type', 'targetId', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['type', 'targetId', 'createdAt', 'updatedAt'])
+        && request.resource.data.type is string
+        && request.resource.data.targetId is string
+        && request.resource.data.createdAt is string
+        && validTimestamp(request.resource.data.updatedAt);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/migrations/{migrationId} {
+      allow get, list: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && migrationId == 'local-state-v1'
+        && request.resource.data.keys().hasAll(['status', 'sourceSchemaVersion', 'targetSchemaVersion', 'startedAt', 'completedAt', 'checksum', 'documentsWritten', 'documentCounts', 'failedItems', 'applicationVersion', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['status', 'sourceSchemaVersion', 'targetSchemaVersion', 'startedAt', 'completedAt', 'checksum', 'documentsWritten', 'documentCounts', 'failedItems', 'applicationVersion', 'updatedAt'])
+        && request.resource.data.status in ['in_progress', 'completed', 'failed']
+        && request.resource.data.sourceSchemaVersion is int
+        && request.resource.data.targetSchemaVersion == 2
+        && validTimestamp(request.resource.data.startedAt)
+        && (request.resource.data.completedAt == null || validTimestamp(request.resource.data.completedAt))
+        && request.resource.data.checksum is string && request.resource.data.checksum.size() == 64
+        && request.resource.data.documentsWritten is int && request.resource.data.documentsWritten >= 0
+        && request.resource.data.documentCounts is map
+        && request.resource.data.failedItems is list && request.resource.data.failedItems.size() <= 100
+        && request.resource.data.applicationVersion is string
+        && validTimestamp(request.resource.data.updatedAt);
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

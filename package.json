@@ -1,0 +1,24 @@
+{
+  "name": "bandup-local-preview",
+  "private": true,
+  "version": "0.14.3",
+  "type": "module",
+  "scripts": {
+    "dev": "node serve-local.mjs",
+    "test:step6.2": "node tests/step6-2-sync.test.mjs",
+    "test:step6.3": "node tests/step6-2-sync.test.mjs && node tests/step6-3-edit-flow.test.mjs && node tests/step6-3-permission-flow.test.mjs",
+    "test:step6.4": "node tests/step6-2-sync.test.mjs && node tests/step6-3-edit-flow.test.mjs && node tests/step6-3-permission-flow.test.mjs && node tests/step6-4-login-flow.test.mjs",
+    "test:step7": "npm run test:step6.4 && node tests/step7-part1-content.test.mjs",
+    "test:step8": "npm run test:step7 && node tests/step8-part3-content.test.mjs",
+    "test:step9": "npm run test:step8 && node tests/step9-exam-practice.test.mjs",
+    "test:step10": "npm run test:step9 && node tests/step10-adaptive-plan.test.mjs",
+    "test:step11": "npm run test:step10 && node tests/step11-planner-ui.test.mjs",
+    "test:step12": "npm run test:step11 && node tests/step12-reading.test.mjs",
+    "test:step13": "npm run test:step12 && node tests/step13-reading.test.mjs",
+    "test:step14": "npm run test:step13 && node tests/step14-polish.test.mjs",
+    "test:step14.1": "npm run test:step14 && node tests/step14-1-corrections.test.mjs",
+    "test:step14.2": "npm run test:step14.1 && node tests/step14-2-focused-fixes.test.mjs",
+    "test:step14.3": "npm run test:step14.2 && node tests/step14-3-mobile-reading.test.mjs",
+    "test": "npm run test:step14.3"
+  }
+}
